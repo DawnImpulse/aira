@@ -143,7 +143,8 @@ function xterm(key: string): XT {
   });
   term.attachCustomKeyEventHandler((e) => {
     // WebKit also fires keypress for Shift+Enter; left to xterm, that sends a second CR after ours (= submit).
-    if (e.type !== "keydown") return !(e.key === "Enter" && e.shiftKey);
+    // Escape also raises keypress in WebKit, so Claude got a legacy ESC right after the CSI u one (two Esc presses).
+    if (e.type !== "keydown") return !(e.key === "Enter" && e.shiftKey) && !(e.key === "Escape" && top() & 1);
     // xterm sends ESC [ Z for Shift+Tab but leaves the browser's default on, so focus walked out of the
     // terminal on every Claude Code mode cycle. Stop the default; xterm still processes the key.
     if (e.key === "Tab" && e.shiftKey) e.preventDefault();
@@ -602,6 +603,7 @@ setInterval(() => {
         const quiet = agentStatus[t.key]?.state === "working" && now - (lastOut.get(t.key) ?? now) > QUIET_MS;
         if (!quiet) continue;
         hookActive.delete(t.key);
+        standIn.add(t.key);
       }
     }
     const out = lastOut.get(t.key) ?? 0;
@@ -611,8 +613,16 @@ setInterval(() => {
     // relaunch). So a turn only *starts* on a keystroke newer than the last resize; once working, output alone
     // keeps it there, and 1.5s of silence ends it.
     const busy = now - out < 1500;
-    const state = prev?.state === "working" ? (busy ? "working" : "idle") : inp !== undefined && busy && out - inp > 500 && inp > (lastResize.get(t.key) ?? 0) ? "working" : "idle";
+    // Standing in for exact status (after an interrupt or a turn that died without Stop), the heuristic only confirms
+    // the end of the turn: Claude keeps redrawing after it (hook spinners, its post-turn agents), which read as a new
+    // turn here and pinned Working back on. A real new turn arrives as a prompt hook.
+    const stand = standIn.has(t.key);
+    const state = prev?.state === "working" ? (busy ? "working" : "idle") : !stand && inp !== undefined && busy && out - inp > 500 && inp > (lastResize.get(t.key) ?? 0) ? "working" : "idle";
     const cut = interruptedAt.has(t.key);
+    if (stand && state === "idle") {
+      standIn.delete(t.key);
+      hookActive.add(t.key); // quiet confirmed: exact status is back on
+    }
     if (cut && state === "idle") {
       interruptedAt.delete(t.key);
       endSubagents(t.key, now); // an interrupted turn sends no SubagentStop either
@@ -712,6 +722,7 @@ async function ensureRepoHooks(t: Term, a: Agent): Promise<boolean> {
 }
 
 const interruptedAt = new Map<string, number>(); // terminals handed back to the heuristic by Ctrl+C / Esc
+const standIn = new Set<string>(); // exact-status terminals the heuristic is standing in for, until it sees the turn end
 
 /** Input at a "Needs input" prompt (permission answer, reply): the agent resumes, so show Working until a hook says otherwise. */
 function answered(key: string) {
@@ -724,11 +735,14 @@ function answered(key: string) {
  * Ctrl+C / Esc may interrupt the agent's turn, and agents don't send their turn-end hook then (Claude
  * Code skips `Stop` on a user interrupt), which left status stuck on Working. Not every Esc/Ctrl+C
  * interrupts (closing autocomplete, clearing typed text), so instead of forcing idle, hand status back
- * to the activity heuristic: a spinner that keeps going stays Working, a quiet terminal goes idle. The
- * next status hook (prompt/stop/waiting) switches exact status back on.
+ * to the activity heuristic: a spinner that keeps going stays Working, a quiet terminal goes idle, and that
+ * quiet (or the next status hook) switches exact status back on.
  */
 function interrupted(key: string) {
-  if (hookActive.delete(key)) interruptedAt.set(key, Date.now());
+  if (hookActive.delete(key)) {
+    interruptedAt.set(key, Date.now());
+    standIn.add(key);
+  }
 }
 
 /** Marks a terminal's still-running subagents as ended (its turn was cut short). */
@@ -747,6 +761,8 @@ function endSubagents(key: string, now: number) {
 function forgetHooks(key: string) {
   if (!hooked.delete(key)) return;
   hookActive.delete(key);
+  standIn.delete(key);
+  interruptedAt.delete(key);
   hookState.delete(key);
   transcripts.delete(key);
   api.agentEventsClear(key).catch(() => {});
@@ -802,12 +818,17 @@ export function applyHookEvents(key: string, events: HookEvent[]) {
   hookState.set(key, h);
   const now = Date.now();
   const evs = events.flatMap((e) => normalize(agent, e as HookEvent & Record<string, unknown>));
+  // A prompt arriving while the interrupt is still unconfirmed (typed before the heuristic saw the quiet) means the cut
+  // turn is over: its killed subagents send no SubagentStop. A survivor's next tool call revives it. A stop instead
+  // carries Claude's own list of what is still alive, so it needs no guess.
+  if (exact && interruptedAt.has(key) && evs.some((e) => e.kind === "prompt" || e.kind === "waiting")) endSubagents(key, now);
   const main = fold(h, evs, now);
   // Exact status takes over only on a status event, so a stray tool event after an interrupt doesn't
   // pin the old Working back on.
   if (exact && main) {
     hookActive.add(key);
     interruptedAt.delete(key);
+    standIn.delete(key);
   }
   const path = events.find((e) => e.transcript_path)?.transcript_path;
   if (path) transcripts.set(key, path);
