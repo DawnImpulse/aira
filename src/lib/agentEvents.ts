@@ -7,7 +7,7 @@ import type { AgentStatus, SubAgentNode } from "../store";
  */
 export type AgentEvent =
   | { kind: "prompt" } // main agent got a prompt → working
-  | { kind: "stop" } // main agent finished its turn
+  | { kind: "stop"; live?: string[] } // main agent finished its turn; live = subagent ids still running (Claude), any other running node is dead
   | { kind: "waiting" } // main agent needs input / permission
   | { kind: "spawn"; caller: string | null; type?: string; description?: string } // a subagent is about to start
   | { kind: "sub_start"; id?: string; parent?: string | null; type?: string; description?: string }
@@ -44,8 +44,13 @@ const claude: Normalizer = (e) => {
       return [{ kind: "sub_stop", id: e.agent_id, type: e.agent_type }];
     case "UserPromptSubmit":
       return caller ? [] : [{ kind: "prompt" }];
-    case "Stop":
-      return caller ? [] : [{ kind: "stop" }];
+    case "Stop": {
+      if (caller) return [];
+      // background_tasks lists what is still alive at turn end. A subagent Ctrl+C killed never sends SubagentStop
+      // and is simply absent here (Claude Code 2.1.283); finished ones are dropped from the list too.
+      const bg = e.background_tasks as { id?: string }[] | undefined;
+      return [{ kind: "stop", live: Array.isArray(bg) ? bg.flatMap((t) => (t.id ? [t.id] : [])) : undefined }];
+    }
     case "Notification":
       return caller || !asksInput(str(e.notification_type)) ? [] : [{ kind: "waiting" }];
   }
@@ -149,11 +154,13 @@ export function fold(h: TreeState, events: AgentEvent[], now = Date.now()): Agen
         break;
       }
       case "sub_active": {
-        // A prompt may have swept the node while the agent sat between turns: put it back, bare.
-        const n = h.nodes.get(e.id) ?? { id: e.id, type: e.type ?? "agent", parent: null, running: true, startedAt: now };
-        n.running = true;
-        n.endedAt = undefined;
-        h.nodes.set(e.id, n);
+        // A background agent resumed after its sub_stop (a resume also re-sends sub_start, which recreates a swept node).
+        // Unknown ids are Claude's internal post-turn agents (no sub_start, empty type): never shown.
+        const n = h.nodes.get(e.id);
+        if (n) {
+          n.running = true;
+          n.endedAt = undefined;
+        }
         break;
       }
       case "link": {
@@ -174,6 +181,12 @@ export function fold(h: TreeState, events: AgentEvent[], now = Date.now()): Agen
         break;
       case "stop":
         main = "idle";
+        // Claude lists the subagents still alive; a running node missing there was killed (Ctrl+C) and sends no sub_stop.
+        for (const n of h.nodes.values()) {
+          if (!e.live || !n.running || e.live.includes(n.id)) continue;
+          n.running = false;
+          n.endedAt = now;
+        }
         break;
       case "waiting":
         main = "waiting";
