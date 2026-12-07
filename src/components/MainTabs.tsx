@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import type { Tab } from "../ipc";
-import { activateTab, basename, closeTab, formatBytes, isFailed, isUnder, moveTab, notify, openBrowserTab, openLauncherTab, pinTab, selectActiveSpace, useStore, wakeSpace } from "../store";
-import { attach, newTerminal, renameTerm, restart, runScript, startSession, stop as stopTerm } from "../lib/terminals";
+import type { Project, Tab } from "../ipc";
+import { activateTab, basename, closeTab, formatBytes, isFailed, isUnder, moveTab, notify, openBrowserTab, openLauncherTab, pinTab, scriptsWindow, selectActiveSpace, useStore, wakeSpace } from "../store";
+import { attach, newTerminal, renameTerm, restart, runScript, runStart, startSession, stop as stopTerm } from "../lib/terminals";
 import { AGENTS, availableAgents, type Agent } from "../lib/agents";
 import { fileIconUrl } from "../lib/icons";
 import { DiffView, FileView } from "./Editors";
@@ -244,11 +244,13 @@ function Welcome() {
   );
 }
 
-/** Full "new…" page: new terminal, a new browser tab, and each installed coding agent. Shown on the
- * empty state and as the launcher tab (opened by clicking "+"). */
+/** Full "new…" page: new terminal, a new browser tab, and each installed coding agent; in a project's
+ * scripts window its scripts, Start and "Add script…" instead of the agents. Shown on the empty state
+ * and as the launcher tab (opened by clicking "+"). */
 function Launcher({ tabId }: { tabId?: string }) {
   const project = useStore((s) => s.config.projects.find((p) => p.id === s.config.layout.activeProjectId));
   const space = useStore(selectActiveSpace);
+  const scriptsWin = useStore((s) => !!project && s.config.layout.activeSpaceId === scriptsWindow(project.id));
   const hidden = useStore((s) => s.config.settings.hiddenAgents);
   const [installed, setInstalled] = useState<Set<string> | null>(null);
   useEffect(() => {
@@ -271,6 +273,7 @@ function Launcher({ tabId }: { tabId?: string }) {
       {!project && <p className="dim small launcher-hint">Open a folder with ⌘O to get started.</p>}
       {space && <WorkspaceLinks onOpen={openInBrowser} editable />}
       <div className="launcher-grid">
+        {scriptsWin && project && <ScriptEntries project={project} tile onDone={done} />}
         <button className="launch-tile" onClick={() => inSpace((id, cwd) => newTerminal(id, { cwd }))}>
           <Icon name="terminal" size={24} />
           <span>New terminal</span>
@@ -285,12 +288,13 @@ function Launcher({ tabId }: { tabId?: string }) {
           <Icon name="language" size={24} />
           <span>New browser tab</span>
         </button>
-        {agents.map((a) => (
-          <button key={a.id} className="launch-tile" onClick={() => inSpace((id, cwd) => newTerminal(id, { cwd, command: a.command, label: a.label, agent: a.id }))} title={a.command}>
-            <AgentIcon agent={a.id} size={24} />
-            <span>{a.label}</span>
-          </button>
-        ))}
+        {!scriptsWin &&
+          agents.map((a) => (
+            <button key={a.id} className="launch-tile" onClick={() => inSpace((id, cwd) => newTerminal(id, { cwd, command: a.command, label: a.label, agent: a.id }))} title={a.command}>
+              <AgentIcon agent={a.id} size={24} />
+              <span>{a.label}</span>
+            </button>
+          ))}
       </div>
       {space && <RecentLinks onOpen={openInBrowser} />}
       {space && <PinInput />}
@@ -298,12 +302,66 @@ function Launcher({ tabId }: { tabId?: string }) {
   );
 }
 
-/** "+" beside the tabs: start a coding agent (or a shell / one-off command) in the selected space. */
+/** The project's scripts (run, or show while running), Start when there are several, and "Add script…";
+ * as launcher tiles or as quick-menu items. Replaces the coding agents in a scripts window. */
+function ScriptEntries({ project, tile, onDone }: { project: Project; tile?: boolean; onDone: () => void }) {
+  const addScript = () => useStore.setState({ dialog: { kind: "script", projectId: project.id } });
+  return (
+    <>
+      {project.scriptIds.map((id) => (
+        <ScriptEntry key={id} id={id} projectId={project.id} tile={tile} onDone={onDone} />
+      ))}
+      {project.scriptIds.length > 1 && <LaunchEntry icon="playlist_play" label="Start" title="Run the Start set" tile={tile} onClick={() => runStart(project.id)} onDone={onDone} />}
+      <LaunchEntry icon="add" label="Add script…" tile={tile} onClick={addScript} onDone={onDone} />
+    </>
+  );
+}
+
+function ScriptEntry({ id, projectId, tile, onDone }: { id: string; projectId: string; tile?: boolean; onDone: () => void }) {
+  const s = useStore((st) => st.config.scripts[id]);
+  const t = useStore((st) => st.terms[id]);
+  if (!s) return null;
+  const live = t?.status === "running" || t?.status === "stopping";
+  return (
+    <LaunchEntry
+      icon={live ? "terminal" : "play_arrow"}
+      iconClass={live ? "green" : isFailed(t) ? "red" : undefined}
+      label={s.name}
+      title={s.command}
+      tile={tile}
+      onClick={() => runScript(id, true, projectId)}
+      onDone={onDone}
+    />
+  );
+}
+
+/** A launcher tile (`tile`) or a quick-menu item. */
+function LaunchEntry({ icon, iconClass, label, title, tile, onClick, onDone }: { icon: string; iconClass?: string; label: string; title?: string; tile?: boolean; onClick: () => void; onDone: () => void }) {
+  const go = () => {
+    onClick();
+    onDone();
+  };
+  return tile ? (
+    <button className="launch-tile" onClick={go} title={title}>
+      <Icon name={icon} size={24} className={iconClass} />
+      <span>{label}</span>
+    </button>
+  ) : (
+    <div role="menuitem" className="menu-item" onClick={go} title={title}>
+      <Icon name={icon} size={16} className={iconClass} />
+      <span className="ellipsis">{label}</span>
+    </div>
+  );
+}
+
+/** "+" beside the tabs: start a coding agent (or a shell / one-off command) in the selected space;
+ * in a scripts window, run one of its scripts. */
 function AgentLauncher() {
   const [open, setOpen] = useState(false);
   const [installed, setInstalled] = useState<Set<string> | null>(null);
   const project = useStore((s) => s.config.projects.find((p) => p.id === s.config.layout.activeProjectId));
   const space = useStore(selectActiveSpace);
+  const scriptsWin = useStore((s) => !!project && s.config.layout.activeSpaceId === scriptsWindow(project.id));
   const ref = useRef<HTMLDivElement>(null);
   const hoverTimer = useRef<number | undefined>(undefined);
   useOverlay(open);
@@ -375,16 +433,25 @@ function AgentLauncher() {
       </button>
       {open && (
         <div className="popover agent-menu" role="menu">
-          <div className="menu-label">Coding agent{space ? ` · ${space.name}` : ""}</div>
-          {installed !== null && visible.length === 0 && (
-            <div className="menu-item dim">No coding agents installed. Enable in Settings.</div>
+          {scriptsWin && project ? (
+            <>
+              <div className="menu-label">Scripts · {project.name}</div>
+              <ScriptEntries project={project} onDone={() => setOpen(false)} />
+            </>
+          ) : (
+            <>
+              <div className="menu-label">Coding agent{space ? ` · ${space.name}` : ""}</div>
+              {installed !== null && visible.length === 0 && (
+                <div className="menu-item dim">No coding agents installed. Enable in Settings.</div>
+              )}
+              {visible.map((a) => (
+                <div key={a.id} role="menuitem" className="menu-item" onClick={() => launch(a)} title={a.command}>
+                  <AgentIcon agent={a.id} size={16} />
+                  <span className="ellipsis">{a.label}</span>
+                </div>
+              ))}
+            </>
           )}
-          {visible.map((a) => (
-            <div key={a.id} role="menuitem" className="menu-item" onClick={() => launch(a)} title={a.command}>
-              <AgentIcon agent={a.id} size={16} />
-              <span className="ellipsis">{a.label}</span>
-            </div>
-          ))}
           <div className="menu-sep" />
           <div role="menuitem" className="menu-item" onClick={shell}>
             <Icon name="terminal" size={16} /> New terminal
@@ -399,9 +466,11 @@ function AgentLauncher() {
           >
             <Icon name="language" size={16} /> New browser tab
           </div>
-          <div role="menuitem" className="menu-item" onClick={custom}>
-            <Icon name="code" size={16} /> Custom command…
-          </div>
+          {!scriptsWin && (
+            <div role="menuitem" className="menu-item" onClick={custom}>
+              <Icon name="code" size={16} /> Custom command…
+            </div>
+          )}
         </div>
       )}
     </div>

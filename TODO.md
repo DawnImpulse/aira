@@ -10,11 +10,11 @@ Kept by hand. Add items under **Open** with a rough deadline. When one ships, ti
 - [ ] Small workspaces for branching and doing work · ~TBD
 - [ ] Register the website with Google Search Console and Bing Webmaster Tools, submit the sitemap · ~TBD
 - [ ] Emulator support inside the IDE · ~TBD
-- [ ] Scripts window: only option is to add a new terminal · ~TBD
 
 ## Done
 
 <!-- - [x] What · vX.Y.Z · YYYY-MM-DD -->
+- [x] Scripts window: the `+` menu and the Open… page list the project's scripts (run / show), Start and "Add script…" instead of coding agents · v0.8.0 · 2026-12-07
 - [x] Mac application deploy: signed, notarized universal DMG per version bump via GitHub Actions, site download button resolves the latest release · v0.1.0 · 2026-11-25
 - [x] Connect the website's feedback form to horm (horm.codevry.com) · 2026-11-11
 - [x] Browser tab: capture an element, region or full page and paste selector + PNG into an agent's terminal · v0.1.0 · 2026-11-10
