@@ -10,6 +10,7 @@ Kept by hand. Add items under **Open** with a rough deadline. When one ships, ti
 - [ ] Small workspaces for branching and doing work · ~TBD
 - [ ] Register the website with Google Search Console and Bing Webmaster Tools, submit the sitemap · ~TBD
 - [ ] Emulator support inside the IDE · ~TBD
+- [ ] Notifications carry more info, e.g. whether subagents are still running · ~TBD
 
 ## Done
 
