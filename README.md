@@ -37,7 +37,7 @@ Needs macOS, [Bun](https://bun.sh), [Rust](https://rustup.rs) and the Xcode Comm
 bun install
 bun tauri dev     # run the app
 bun run app       # same, but as com.codevry.aira.dev with an inverted icon: own config/data dir, safe next to an installed Aira.app
-bun tauri build   # Aira.app in src-tauri/target/release/bundle/macos; needs TAURI_SIGNING_PRIVATE_KEY=certificates/updater.key and TAURI_SIGNING_PRIVATE_KEY_PASSWORD (updater artifacts are signed)
+bun tauri build   # Aira.app in src-tauri/target/release/bundle/macos; needs TAURI_SIGNING_PRIVATE_KEY=Certificates/updater.key and TAURI_SIGNING_PRIVATE_KEY_PASSWORD (updater artifacts are signed)
 ```
 
 Rust tests: `cd src-tauri && cargo test`
