@@ -172,8 +172,8 @@ function SpaceCard({ project, space, showProject }: { project: Project; space: S
       role="button"
       aria-pressed={selected}
     >
+      {space.asleep && <Icon name="bedtime" size={28} className="asleep-overlay-icon" />}
       <div className="card-row">
-        {space.asleep && <Icon name="bedtime" size={13} className="dim" title="Asleep" />}
         <span className="card-title">{space.name}</span>
         {showProject && (
           <span className="space-project">

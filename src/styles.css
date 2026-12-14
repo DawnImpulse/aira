@@ -1521,7 +1521,26 @@ textarea {
 .space-card .card-row .hover-actions {
   margin-right: -2px;
 }
+.space-card.asleep {
+  position: relative;
+}
 .space-card.asleep .card-title {
+  position: relative;
+  z-index: 2;
+}
+.space-card.asleep .card-row > *:not(.card-title),
+.space-card.asleep > *:not(.card-row) {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+.space-card .asleep-overlay-icon {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.4;
   color: var(--dim);
 }
 .star {
