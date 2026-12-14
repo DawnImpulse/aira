@@ -5,7 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { ask, type ConfirmReq } from "./lib/dialog";
 import { api, type Config, type FileEntry, type GitStatus, type PortInfo, type Project, type Repo, type Script, type Space, type SpaceView, type Tab, type TermSnapshot, type UsageRow } from "./ipc";
-import { disposeModel, reloadIfClean, setEditorTheme } from "./lib/monaco";
+import { disposeModel, disposeModelsUnder, reloadIfClean, renameModels, setEditorTheme } from "./lib/monaco";
 import { attachInherited, busyTerms, confirmKill, confirmScriptClose, newTerminal, readHandoff, removeTerm, runningList, setTerminalTheme, sleepTerm, startSession, stop as stopTerm, writeHandoff } from "./lib/terminals";
 import { nextIdentity } from "./lib/identity";
 import { AGENTS } from "./lib/agents";
@@ -31,6 +31,7 @@ export type Dialog =
   | { kind: "space"; projectId: string; spaceId?: string; dir?: string }
   | { kind: "project"; projectId: string }
   | { kind: "newPath"; dir: string; isDir: boolean }
+  | { kind: "renamePath"; root: string; path: string }
   | { kind: "settings" };
 
 /** A Claude Code subagent; parent = the spawning subagent's id, or null for the main agent. */
@@ -929,6 +930,58 @@ export async function closeTab(id: string | null) {
     }
   }
   updateConfig((c) => dropTab(c.layout, tab.id));
+}
+
+/** Renames/moves `path` (itself or, for a folder, everything under it) to a sibling named `name`.
+ * Moves the Monaco model(s) first, synchronously, so no fs-watcher tick or re-render can see the
+ * old and new paths both missing or both holding a model. Throws on failure. */
+export async function renamePath(root: string, path: string, name: string) {
+  const to = await api.renamePath(root, path, name);
+  renameModels(path, to);
+  updateConfig((c) => {
+    for (const v of [c.layout, ...Object.values(c.layout.views)]) {
+      for (const t of v.tabs) {
+        if (t.kind !== "file" || !isUnder(t.path, path)) continue;
+        const oldId = t.id;
+        t.path = to + t.path.slice(path.length);
+        t.id = `file:${t.path}`;
+        if (v.activeTab === oldId) v.activeTab = t.id;
+      }
+    }
+  });
+  const r = repoOf(to);
+  if (r) refreshStatus(r.path);
+}
+
+/** Moves `path` (itself or, for a folder, everything under it) to the Trash after a confirm.
+ * Returns false if the user cancels. Throws on failure. */
+export async function deletePath(root: string, path: string, dir: boolean) {
+  const openPaths = [get().config.layout, ...Object.values(get().config.layout.views)]
+    .flatMap((v) => v.tabs)
+    .filter((t): t is Extract<Tab, { kind: "file" }> => t.kind === "file" && isUnder(t.path, path))
+    .map((t) => t.path);
+  const n = openPaths.filter((p) => get().dirty[p]).length;
+  const ok = await ask(
+    `Move "${basename(path)}" to the Trash? It can be restored from there.` +
+      (dir ? " Everything inside it goes with it." : "") +
+      (n ? ` Unsaved changes in ${n} open file(s) will be lost.` : ""),
+    { title: "Delete", kind: "warning", okLabel: "Delete" },
+  );
+  if (!ok) return false;
+  await api.deletePath(root, path);
+  updateConfig((c) => {
+    for (const v of [c.layout, ...Object.values(c.layout.views)]) {
+      for (const t of [...v.tabs]) {
+        if (t.kind === "file" && isUnder(t.path, path)) dropTab(v, t.id);
+      }
+    }
+  });
+  // Not just the tab-backed `openPaths`: a model can outlive its tab (e.g. after `removeSpace`),
+  // and a leftover one would come back as a stale buffer for a new file at the same path.
+  disposeModelsUnder(path);
+  const r = repoOf(path);
+  if (r) refreshStatus(r.path);
+  return true;
 }
 
 // ---------- scripts (config side; running lives in lib/terminals) ----------

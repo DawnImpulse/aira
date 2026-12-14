@@ -163,6 +163,8 @@ pub fn run() {
             fs::read_file_bytes,
             fs::write_file,
             fs::create_path,
+            fs::rename_path,
+            fs::delete_path,
             fs::copy_text,
             fs::clipboard_paths,
             fs::list_fonts,

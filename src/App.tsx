@@ -1,6 +1,6 @@
 import { Group, Panel, Separator, useDefaultLayout, usePanelRef } from "react-resizable-panels";
 import { useEffect, type CSSProperties } from "react";
-import { isFailed, panelApi, scriptsWindow, selectActiveSpace, togglePanel, useStore } from "./store";
+import { dirname, isFailed, panelApi, scriptsWindow, selectActiveSpace, togglePanel, useStore } from "./store";
 import { dismissUpdate, installUpdate, restartForUpdate } from "./lib/updates";
 import type { Project } from "./ipc";
 import { Icon, IconButton, ProjectIcon } from "./components/ui";
@@ -183,6 +183,7 @@ export default function App() {
       {dialog?.kind === "space" && <SpaceDialog projectId={dialog.projectId} spaceId={dialog.spaceId} dir={dialog.dir} onClose={close} />}
       {dialog?.kind === "project" && <ProjectDialog projectId={dialog.projectId} onClose={close} />}
       {dialog?.kind === "newPath" && <NewPathDialog dir={dialog.dir} isDir={dialog.isDir} onClose={close} />}
+      {dialog?.kind === "renamePath" && <NewPathDialog dir={dirname(dialog.path)} isDir={false} rename={dialog} onClose={close} />}
       <UpdateCard />
       {toast && (
         <div className="toast" role="alert" onClick={() => useStore.setState({ toast: null })}>

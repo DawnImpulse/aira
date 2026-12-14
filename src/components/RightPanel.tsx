@@ -3,7 +3,7 @@ import { ask } from "../lib/dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { api, type DirEntry, type Project, type Space } from "../ipc";
 import {
-  addSpace, basename, dirname, joinPath, notify, onFsChange, openFile, selectActiveSpace, spaceReposOf, updateConfig, useStore,
+  addSpace, basename, deletePath, dirname, isUnder, joinPath, notify, onFsChange, openFile, selectActiveSpace, spaceReposOf, updateConfig, useStore,
 } from "../store";
 import { newTerminal } from "../lib/terminals";
 import { popupMenu, type MenuEntry } from "../lib/menu";
@@ -149,6 +149,13 @@ function FileTree({ project, space }: { project: Project; space: Space }) {
       { text: "Reveal in Finder", action: () => revealItemInDir(e.path).catch(notify) },
       { text: "Copy Path", action: () => api.copyText(e.path).catch(notify) },
     );
+    if (![...spaceDirs].some((d) => isUnder(d, e.path))) {
+      items.push(
+        "-",
+        { text: "Rename…", action: () => useStore.setState({ dialog: { kind: "renamePath", root, path: e.path } }) },
+        { text: "Delete", action: () => deletePath(root, e.path, e.dir).catch(notify) },
+      );
+    }
     popupMenu(items);
   };
 

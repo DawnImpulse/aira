@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { ask } from "../lib/dialog";
 import { api, type Branches, type FileEntry, type Project, type Repo, type Space } from "../ipc";
 import {
-  addSpace, basename, discover, dirname, excludesFor, isUnder, notify, openDiff, openFile, refreshStatus,
+  addSpace, basename, deletePath, discover, dirname, excludesFor, isUnder, notify, openDiff, openFile, refreshStatus,
   setActiveSpace, spaceReposOf, updateConfig, useStore,
 } from "../store";
 import { newTerminal } from "../lib/terminals";
@@ -230,6 +230,7 @@ export function GitPanel({ project, space }: { project: Project; space: Space })
             const name = basename(f.path.replace(/\/$/, ""));
             const dir = f.path.includes("/") ? dirname(f.path.replace(/\/$/, "")) : "";
             const isFocused = focused?.repo === r.path && focused.file.path === f.path;
+            const abs = `${r.path}/${f.path}`;
             return (
               <div
                 key={f.path}
@@ -253,7 +254,13 @@ export function GitPanel({ project, space }: { project: Project; space: Space })
                   {dir && dir !== "/" && <span className="dim"> {dir}</span>}
                 </span>
                 <span className="hover-actions">
-                  {!isDir && fileLetter(f) !== "D" && <IconButton icon="description" size={14} title="Open file" onClick={stop(() => openFile(`${r.path}/${f.path}`, true))} />}
+                  {!isDir && fileLetter(f) !== "D" && (
+                    <>
+                      <IconButton icon="description" size={14} title="Open file" onClick={stop(() => openFile(abs, true))} />
+                      {!f.sub && <IconButton icon="edit" size={14} title="Rename" onClick={stop(() => useStore.setState({ dialog: { kind: "renamePath", root: r.path, path: abs } }))} />}
+                      {!f.sub && <IconButton icon="delete" size={14} title="Delete" onClick={stop(() => run("delete", () => deletePath(r.path, abs, false), [r.path]))} />}
+                    </>
+                  )}
                 </span>
                 <span className={cx("letter", `l-${fileLetter(f)}`)}>{fileLetter(f)}</span>
               </div>

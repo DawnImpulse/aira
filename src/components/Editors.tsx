@@ -6,7 +6,7 @@ import { api, type Tab } from "../ipc";
 import {
   basename, dirname, isUnder, notify, openFile, pinTab, projectOf, refreshStatus, repoOf, scriptCwd, uid, useStore,
 } from "../store";
-import { editorOptions, monaco, openModel, packageScriptLines, saveModel } from "../lib/monaco";
+import { editorOptions, languageFor, modelFor, monaco, openModel, packageScriptLines, saveModel } from "../lib/monaco";
 import { jsRunner } from "../lib/runners";
 import { runScript } from "../lib/terminals";
 import { Icon, IconButton } from "./ui";
@@ -94,7 +94,7 @@ function EditorView({ path, tabId }: { path: string; tabId: string }) {
             icon={preview ? "code" : "visibility"}
             title={preview ? "Show source" : "Preview markdown"}
             onClick={() => {
-              setMarkdown(monaco.editor.getModel(monaco.Uri.file(path))?.getValue() ?? "");
+              setMarkdown(modelFor(path)?.getValue() ?? "");
               setPreview(!preview);
             }}
           />
@@ -180,11 +180,6 @@ async function addPackageScript(pkgPath: string, name: string) {
 }
 
 // ---------- diff ----------
-
-const languageFor = (path: string) => {
-  const ext = path.slice(path.lastIndexOf(".")).toLowerCase();
-  return monaco.languages.getLanguages().find((l) => l.extensions?.includes(ext) || l.filenames?.includes(basename(path)))?.id ?? "plaintext";
-};
 
 export function DiffView({ tab }: { tab: Extract<Tab, { kind: "diff" }> }) {
   const host = useRef<HTMLDivElement>(null);

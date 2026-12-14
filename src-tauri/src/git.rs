@@ -135,6 +135,9 @@ pub struct FileEntry {
     x: char, // index status: '.', M, A, D, R, C, T, U, '?'
     y: char, // worktree status
     conflict: bool,
+    /// A submodule (porcelain v2's `<sub>` field starts with `S`), so the UI hides row actions
+    /// (rename/delete) that would otherwise treat its whole working tree as one file.
+    sub: bool,
 }
 
 fn parse_status(out: &str) -> Status {
@@ -167,17 +170,17 @@ fn parse_status(out: &str) -> Status {
         let entry = match t.as_bytes()[0] {
             b'1' => t.splitn(9, ' ').collect::<Vec<_>>().try_into().ok().map(|f: [&str; 9]| {
                 let (x, y) = xy(f[1]);
-                FileEntry { path: f[8].into(), orig: None, x, y, conflict: false }
+                FileEntry { path: f[8].into(), orig: None, x, y, conflict: false, sub: f[2].starts_with('S') }
             }),
             b'2' => t.splitn(10, ' ').collect::<Vec<_>>().try_into().ok().map(|f: [&str; 10]| {
                 let (x, y) = xy(f[1]);
-                FileEntry { path: f[9].into(), orig: tokens.next().map(Into::into), x, y, conflict: false }
+                FileEntry { path: f[9].into(), orig: tokens.next().map(Into::into), x, y, conflict: false, sub: f[2].starts_with('S') }
             }),
             b'u' => t.splitn(11, ' ').collect::<Vec<_>>().try_into().ok().map(|f: [&str; 11]| {
                 let (x, y) = xy(f[1]);
-                FileEntry { path: f[10].into(), orig: None, x, y, conflict: true }
+                FileEntry { path: f[10].into(), orig: None, x, y, conflict: true, sub: f[2].starts_with('S') }
             }),
-            b'?' => Some(FileEntry { path: t[2..].into(), orig: None, x: '?', y: '?', conflict: false }),
+            b'?' => Some(FileEntry { path: t[2..].into(), orig: None, x: '?', y: '?', conflict: false, sub: false }),
             _ => None,
         };
         st.files.extend(entry);
@@ -447,6 +450,7 @@ mod tests {
             "old.ts",
             "u UU N... 100644 100644 100644 100644 a b c conflict.ts",
             "? untracked/",
+            "1 .M S..U 100644 100644 100644 aaa aaa vendor/sub",
             "",
         ]
         .join("\0");
@@ -455,12 +459,14 @@ mod tests {
         assert_eq!(st.oid.as_deref(), Some("1234abcd"));
         assert_eq!(st.upstream.as_deref(), Some("origin/main"));
         assert_eq!((st.ahead, st.behind), (2, 1));
-        assert_eq!(st.files.len(), 4);
-        assert_eq!(st.files[0], FileEntry { path: "src/with space.ts".into(), orig: None, x: '.', y: 'M', conflict: false });
+        assert_eq!(st.files.len(), 5);
+        assert_eq!(st.files[0], FileEntry { path: "src/with space.ts".into(), orig: None, x: '.', y: 'M', conflict: false, sub: false });
         assert_eq!(st.files[1].orig.as_deref(), Some("old.ts"));
         assert_eq!((st.files[1].x, st.files[1].path.as_str()), ('R', "new.ts"));
         assert!(st.files[2].conflict);
         assert_eq!((st.files[3].x, st.files[3].path.as_str()), ('?', "untracked/"));
+        assert!(!st.files[3].sub);
+        assert!(st.files[4].sub, "a submodule's `S...` field must set FileEntry.sub");
 
         let unborn = parse_status("# branch.oid (initial)\0# branch.head main\0");
         assert!(unborn.oid.is_none());
