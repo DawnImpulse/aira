@@ -194,7 +194,13 @@ fn pathspec(excludes: &[String]) -> Vec<String> {
 /// `excludes`: repo-relative paths of nested repos, hidden from this repo's view.
 #[tauri::command]
 pub async fn git_status(repo: String, excludes: Vec<String>) -> Result<Status, String> {
-    let mut args = vec!["status", "--porcelain=v2", "--branch", "-z"];
+    let mut args = vec![
+        "status",
+        "--porcelain=v2",
+        "--branch",
+        "-z",
+        "--untracked-files=all",
+    ];
     let spec = pathspec(&excludes);
     args.extend(spec.iter().map(String::as_str));
     Ok(parse_status(&run(&repo, &args).await?))
