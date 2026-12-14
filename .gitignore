@@ -24,6 +24,8 @@ dist-ssr
 *.sw?
 
 .memsearch
+.agent-work/
 certificates/
+Certificates/
 .vercel
 .env*

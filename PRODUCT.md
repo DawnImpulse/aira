@@ -4,7 +4,7 @@
 
 ## Platform
 
-web
+macos
 
 ## Users
 
@@ -31,8 +31,8 @@ Many projects live at once. Every project's dev servers, agents and git stay run
 - Bring your own: nothing is bundled. Agents run as the user's installed CLIs with their own logins; git is the user's git with their SSH keys, credential helpers and hooks; AI provider keys live only in the macOS Keychain, and no diff is sent until the user presses Generate.
 - Light editor: Monaco without language servers. Aira does not try to replace a full IDE's code intelligence.
 - Open source under the MIT license.
-- Shipped today: per-project color and icon; spaces with their own tabs and panels; hook-based agent status with nested subagents for Claude Code; per-project scripts windows with a Start set and a restart offer after quit; a commit panel across nested repos and worktrees, one repository per commit; AI commit messages from cloud, local or CLI providers; ports and per-terminal memory in the status bar; dark, light and system themes.
-- Early preview (v0.1.0). Signed, notarized universal DMG per version bump via GitHub Actions (`.github/workflows/release.yml`); the site's Download button resolves the latest release. Building from source stays documented.
+- Shipped today: per-project color and icon; spaces with their own tabs and panels; hook-based agent status with nested subagents for Claude Code; per-project scripts windows with a Start set and a restart offer after quit, launcher lists the project's scripts; a commit panel across nested repos and worktrees, one repository per commit; AI commit messages from cloud, local or CLI providers; a native browser tab with address bar, back/forward/reload, zoom and devtools; device views (25 presets + saved custom sizes, side by side, sync and zoom); element, region or full page capture to paste selector + PNG into terminals; cookie import from Chrome, Arc, Brave, Edge, Dia, Chromium, Vivaldi, Opera; pop-out browser windows that dock back; notifications (banner, Dock badge, status-bar bell); tokens and API-equivalent cost per Claude Code terminal; sleep/wake a space; drag tabs to reorder; ports and per-terminal memory in the status bar; Settings split into sections (Appearance, Coding agents, Commit messages, Shortcuts) with keyboard shortcuts info; in-app updates (signed universal DMG, background download, one-click install); dark, light and system themes.
+- Early preview (v0.8.0). Signed, notarized universal DMG per version bump via GitHub Actions (`.github/workflows/release.yml`); the site's Download button resolves the latest release. Building from source stays documented.
 
 ## Brand Commitments
 

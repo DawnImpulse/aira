@@ -291,7 +291,7 @@ A near-black neutral board, one cool accent for action, three status signals, an
 
 **The Picture Rule.** On the website, anything that shows the app keeps the app's dark palette and its own motion (spinners at 0.8s, the working card's halo beam, the finished card's 4s breath). The page around it stays on paper with one accent. A picture of the app is never restyled to match the page.
 
-**The Contrast Debt.** White text on Signal Blue measures 2.4:1 in the dark theme, below the WCAG 2.2 AA bar PRODUCT.md commits to. Text on Signal Blue is dark ink (#06101f) in new work, as the website already does; the app's primary button still needs this fix.
+**The Contrast Debt: Resolved.** Dark text on Signal Blue (#06101f) meets WCAG 2.2 AA. The app's primary button, website, and new work all use on-accent (#06101f) for labels on Signal Blue backgrounds.
 
 ## 3. Typography
 
@@ -342,7 +342,7 @@ Compact and quiet: controls are 24 to 28px tall, corners are 6 to 10px, and idle
 ### Buttons
 - **Shape:** gently rounded (7px), 28px tall, 10px side padding, icon and label centered with a 5px gap.
 - **Default:** Raised Graphite fill, 1px Rule border, Lamp White label. Hover steps to Hover Graphite.
-- **Primary:** Signal Blue fill and border; hover brightens it about 8%. Label color is the open Contrast Debt above.
+- **Primary:** Signal Blue fill and border; hover brightens it about 8%. Label color is dark ink (#06101f) for WCAG 2.2 AA contrast.
 - **Small:** 24px tall, 6px padding, 12px label.
 - **Disabled:** 45% opacity, default cursor.
 - **Icon button:** a 24px square, 6px corners, no border, Muted Steel glyph. Hover fills it with Pressed Graphite and brightens the glyph. Green and red variants are reserved for Run and Stop.
@@ -376,7 +376,7 @@ A space card is 10px-cornered and borderless at rest, filled Hover Graphite on h
 Each project group in the sidebar is held by a 3px rounded vertical bar in its hue, symmetric so it centers on a collapsed header. Inside it, every space card carries its own **space bar**: 3px, rounded, inset 6px top and bottom inside the card's left edge, neutral when idle (halfway between Rule and Faint Steel: a blackish grey in the dark theme, a light grey in the light one) and the project hue only on the selected space. In the Spaces view, where there is no bracket, a starred space's card takes the hue as its own 3px left edge instead. Above the main and right panels, a 26px project bar tinted 16% with the hue names the project and space, followed by the space's git line or the scripts summary.
 
 ### Website Surfaces
-The composition follows the Resq.io reference (Outcrowd on Dribbble) on white paper, with WorkOS's feature pattern and codevry.com's ruled fact strip. Everything that was a recording is now a still or live markup.
+The composition follows the Resq.io reference (Outcrowd on Dribbble) on white paper, with WorkOS's feature pattern and codevry.com's ruled fact strip.
 - **Nav:** a Pill-cornered bar floating 12px from the top, sticky, 64rem wide at most, white glass with a Hairline border and the Card Lift shadow (The Glass Exception). Brand, then Features, Guide and Feedback (the current page filled Daylight Hover), GitHub, and a Signal Blue "Download for Mac" button. Under 760px the links drop out.
 - **Hero:** centred. The Display headline's first line is the accent ("All your projects," / "running at once."), then Site Lead naming Aira (aye-ra), a primary pill and a plain pill, and a mono footnote with the release tag. Three hero blobs drift behind (see Colors › Website).
 - **Stage:** under the copy, a 58rem frame holding the app's main pane with four tabs always in its strip (pricing.ts, the Claude Code session, the browser tab in device view with a phone, a tablet and a laptop, a shell). Each tab is a three-second muted clip of real work (`docs/media/pane-*.mp4`, 20 to 110 KB, with its first frame as the poster in `docs/screenshots`, both from `bun run screenshots`): Claude Code's transcript streaming in while the tab's spinner turns, the three devices scrolling together, a build command typed and run in the shell, a line typed into pricing.ts. Clips play one after another while the frame is in view, with the right panel folded so the pane shows at about 0.8× and the top 16:10 of each tab. Local checks need a server with Range support (Chrome refuses video without it). There is no pause control, by the user's decision (2026-11-26); under reduced motion the first tab stays put. Three windows float over the frame and bob slowly on their own periods (5.5 to 7s, ±0.4rem): the project's spaces card (live markup, bottom left), the Git panel across repositories (top right) and the ports list (bottom right). Under 860px the spaces card sits under the pane and the other two go.
@@ -404,7 +404,7 @@ The composition follows the Resq.io reference (Outcrowd on Dribbble) on white pa
 - **Do** reserve motion for work in progress (a 0.8s spinner, slowed to 2.4s under reduced motion) and for a finished agent's breath.
 - **Do** put dark ink (#06101f) on Signal Blue fills so labels meet WCAG 2.2 AA.
 - **Do** mirror every new color role in the light theme.
-- **Do** show features as screenshots of the real app with demo data; the only moving pictures are the hero's tab cycle (with a pause control) and its live spaces card.
+- **Do** show features as screenshots of the real app with demo data; the only moving pictures are the hero's tab cycle, live spaces card, and features page.
 
 ### Don't:
 - **Don't** pulse, blink or breathe a running state. Running is the normal case and stays steady, because routine running states stay quiet.

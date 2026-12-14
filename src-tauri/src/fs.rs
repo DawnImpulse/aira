@@ -73,6 +73,127 @@ pub async fn create_path(path: String, dir: bool) -> Result<(), String> {
     }
 }
 
+/// Resolves `path` to an absolute, existing location inside `root`: the parent is canonicalized
+/// (so `..` and symlinked parents are caught) and the final name is joined back without
+/// resolving it, so a symlink itself is the target, not whatever it points to. Refuses root
+/// itself and anything with a `.git` path component. Private: `root` comes from the caller (the
+/// UI), so this guards against UI bugs, not a hostile webview (see the module header note).
+fn inside(root: &str, path: &str) -> Result<PathBuf, String> {
+    let p = Path::new(path);
+    if !p.is_absolute() {
+        return Err("Outside the project".into());
+    }
+    let root_c = std::fs::canonicalize(root).map_err(|_| "Outside the project".to_string())?;
+    let name = p.file_name().ok_or("Not found".to_string())?;
+    let parent = p.parent().ok_or("Outside the project".to_string())?;
+    let parent_c = std::fs::canonicalize(parent).map_err(|_| "Outside the project".to_string())?;
+    if !parent_c.starts_with(&root_c) {
+        return Err("Outside the project".into());
+    }
+    let out = parent_c.join(name);
+    if out == root_c {
+        return Err("Outside the project".into());
+    }
+    if let Ok(rest) = out.strip_prefix(&root_c) {
+        if rest.components().any(|c| c.as_os_str() == ".git") {
+            return Err("Outside the project".into());
+        }
+    }
+    out.symlink_metadata().map_err(|_| "Not found".to_string())?;
+    Ok(out)
+}
+
+/// Renames/moves `path` to a sibling named `name`. Refuses to overwrite an existing target
+/// unless it is the same inode as the source (a case-only rename, e.g. `foo` → `Foo`, on
+/// case-insensitive APFS). Returns the new path in the caller's spelling (a sibling of `path`),
+/// not the canonical one `inside()` resolved, so it still matches tab ids and `models` keys
+/// elsewhere in the app, which never canonicalize.
+#[tauri::command]
+pub fn rename_path(root: String, path: String, name: String) -> Result<String, String> {
+    use std::os::unix::fs::MetadataExt;
+    let from = inside(&root, &path)?;
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." || trimmed.contains('/') {
+        return Err("Invalid name".into());
+    }
+    let to = from.with_file_name(trimmed);
+    let same_inode = match to.symlink_metadata() {
+        Ok(to_meta) => {
+            let from_meta = from.symlink_metadata().map_err(err)?;
+            if (to_meta.dev(), to_meta.ino()) != (from_meta.dev(), from_meta.ino()) {
+                return Err(format!("\"{trimmed}\" already exists"));
+            }
+            true
+        }
+        Err(_) => false,
+    };
+    if same_inode {
+        // The target is the same file (a case-only rename): a plain rename can't clobber anything.
+        std::fs::rename(&from, &to).map_err(err)?;
+    } else {
+        rename_excl(&from, &to, trimmed)?;
+    }
+    Ok(Path::new(&path).with_file_name(trimmed).to_string_lossy().into_owned())
+}
+
+/// Atomic rename that refuses to replace a target created in the gap between the `lstat` check
+/// above and the rename itself.
+#[cfg(target_os = "macos")]
+fn rename_excl(from: &Path, to: &Path, trimmed: &str) -> Result<(), String> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let from_c = CString::new(from.as_os_str().as_bytes()).map_err(err)?;
+    let to_c = CString::new(to.as_os_str().as_bytes()).map_err(err)?;
+    // SAFETY: both pointers come from CStrings kept alive for the call, and the call itself just
+    // renames a file; its only failure modes are reported through errno.
+    let r = unsafe { libc::renamex_np(from_c.as_ptr(), to_c.as_ptr(), libc::RENAME_EXCL) };
+    if r == 0 {
+        return Ok(());
+    }
+    let e = std::io::Error::last_os_error();
+    match e.raw_os_error() {
+        Some(libc::EEXIST) => Err(format!("\"{trimmed}\" already exists")),
+        // The volume doesn't support RENAME_EXCL (no VOL_CAP_INT_RENAME_EXCL): fall back to the
+        // plain check-then-rename race rather than fail renames on it outright.
+        Some(libc::ENOTSUP) => std::fs::rename(from, to).map_err(err),
+        _ => Err(err(e)),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn rename_excl(from: &Path, to: &Path, _trimmed: &str) -> Result<(), String> {
+    // ponytail: RENAME_EXCL is macOS-only; other platforms keep the check-then-rename race.
+    std::fs::rename(from, to).map_err(err)
+}
+
+/// Moves `path` to the Trash, like Finder (and VS Code) do — restorable, not permanent. A
+/// symlink is trashed as a link, never following into its target. The Trash call blocks, so it
+/// runs on a blocking thread and never ties up the main thread.
+#[tauri::command]
+pub async fn delete_path(root: String, path: String) -> Result<(), String> {
+    let p = inside(&root, &path)?;
+    // Decided before the URL is built, from the symlink itself: `NSURL`'s own stat would follow a
+    // symlink and then trash its target instead of the link.
+    let is_dir = p.symlink_metadata().map_err(err)?.is_dir();
+    tauri::async_runtime::spawn_blocking(move || trash(&p, is_dir)).await.map_err(err)?
+}
+
+#[cfg(target_os = "macos")]
+fn trash(p: &Path, is_dir: bool) -> Result<(), String> {
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+    let url = NSURL::fileURLWithPath_isDirectory(&NSString::from_str(&p.to_string_lossy()), is_dir);
+    NSFileManager::defaultManager()
+        .trashItemAtURL_resultingItemURL_error(&url, None)
+        .map_err(|e| e.localizedDescription().to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn trash(_p: &Path, _is_dir: bool) -> Result<(), String> {
+    // ponytail: Trash wired for macOS only; there is no permanent-delete fallback, by design —
+    // a Windows/Linux build needs its own Trash API before this command can work there.
+    Err("Trash is macOS-only".into())
+}
+
 /// Clipboard write from native-menu actions (the web clipboard API needs a user gesture there).
 #[tauri::command]
 pub async fn copy_text(text: String) -> Result<(), String> {
@@ -294,5 +415,137 @@ mod tests {
         for p in no {
             assert!(!relevant(Path::new(p)), "{p}");
         }
+    }
+
+    fn root_str(tmp: &tempfile::TempDir) -> String {
+        tmp.path().to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn inside_refuses_outside_and_relative_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = root_str(&tmp);
+        std::fs::write(tmp.path().join("a.txt"), "x").unwrap();
+        std::fs::create_dir(tmp.path().join("sub")).unwrap();
+        std::fs::write(tmp.path().join("sub").join("b"), "x").unwrap();
+        std::fs::create_dir(tmp.path().join(".git")).unwrap();
+        std::fs::write(tmp.path().join(".git").join("config"), "x").unwrap();
+
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::create_dir(outside.path().join("odir")).unwrap();
+
+        // escapes via ".."
+        assert!(inside(&root, &tmp.path().join("../x").to_string_lossy()).is_err());
+        assert!(inside(&root, &tmp.path().join("a/../../x").to_string_lossy()).is_err());
+        // relative path
+        assert!(inside(&root, "a.txt").is_err());
+        // root itself
+        assert!(inside(&root, &root).is_err());
+        // .git component
+        assert!(inside(&root, &tmp.path().join(".git/config").to_string_lossy()).is_err());
+        // symlinked parent pointing outside root
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(outside.path().join("odir"), &link).unwrap();
+        std::fs::write(outside.path().join("odir").join("f"), "x").unwrap();
+        assert!(inside(&root, &link.join("f").to_string_lossy()).is_err());
+
+        // accepted
+        assert!(inside(&root, &tmp.path().join("a.txt").to_string_lossy()).is_ok());
+        assert!(inside(&root, &tmp.path().join("sub/b").to_string_lossy()).is_ok());
+    }
+
+    #[test]
+    fn rename_path_refuses_overwrite_and_keeps_contents() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = root_str(&tmp);
+        let a = tmp.path().join("a.txt");
+        let b = tmp.path().join("b.txt");
+        std::fs::write(&a, "a-content").unwrap();
+        std::fs::write(&b, "b-content").unwrap();
+        let err = rename_path(root, a.to_string_lossy().into_owned(), "b.txt".into()).unwrap_err();
+        assert!(err.contains("already exists"), "{err}");
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "a-content");
+        assert_eq!(std::fs::read_to_string(&b).unwrap(), "b-content");
+    }
+
+    #[test]
+    fn rename_path_rejects_bad_names() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = root_str(&tmp);
+        let a = tmp.path().join("a.txt");
+        std::fs::write(&a, "x").unwrap();
+        for bad in ["../x", "a/b", "", "..", ".", "   "] {
+            let p = a.to_string_lossy().into_owned();
+            assert!(rename_path(root.clone(), p, bad.into()).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn rename_path_moves_folder_and_children() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = root_str(&tmp);
+        let dir = tmp.path().join("dir");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("f.txt"), "child").unwrap();
+        let to = rename_path(root, dir.to_string_lossy().into_owned(), "newname".into()).unwrap();
+        // The caller's own spelling of the sibling, not `inside()`'s canonicalized path.
+        assert_eq!(Path::new(&to), tmp.path().join("newname"));
+        assert_eq!(std::fs::read_to_string(Path::new(&to).join("f.txt")).unwrap(), "child");
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn rename_path_case_only_succeeds_on_case_insensitive_fs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = root_str(&tmp);
+        let a = tmp.path().join("a.txt");
+        std::fs::write(&a, "x").unwrap();
+        let upper = tmp.path().join("A.txt");
+        if !upper.exists() {
+            // Case-sensitive filesystem (not APFS default): this test doesn't apply.
+            return;
+        }
+        let to = rename_path(root, a.to_string_lossy().into_owned(), "A.txt".into()).unwrap();
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "x");
+        // Confirm the directory entry itself is now spelled "A.txt", not just that the
+        // case-insensitive lookup still resolves "a.txt" to the same inode.
+        let names: Vec<_> = std::fs::read_dir(tmp.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["A.txt"]);
+    }
+
+    #[test]
+    fn rename_path_of_a_symlink_moves_the_link_not_its_target() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = root_str(&tmp);
+        let outside = tempfile::tempdir().unwrap();
+        let target = outside.path().join("f.txt");
+        std::fs::write(&target, "outside-content").unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        let to = rename_path(root, link.to_string_lossy().into_owned(), "link2".into()).unwrap();
+        let to = Path::new(&to);
+        assert!(to.symlink_metadata().unwrap().file_type().is_symlink(), "renamed item should still be a symlink");
+        assert!(!link.exists(), "old link name should be gone");
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "outside-content", "the symlink's target must be untouched");
+    }
+
+    // ponytail: delete_path now moves to the real macOS Trash (see `trash`), so these only cover
+    // the `inside` guard — a real Trash move is checked by hand, not in an automated unit test.
+    #[tokio::test]
+    async fn delete_path_refuses_root_and_outside() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = root_str(&tmp);
+        assert!(delete_path(root.clone(), root.clone()).await.is_err());
+        assert!(tmp.path().exists());
+
+        let outside = tempfile::tempdir().unwrap();
+        let f = outside.path().join("f.txt");
+        std::fs::write(&f, "x").unwrap();
+        assert!(delete_path(root, f.to_string_lossy().into_owned()).await.is_err());
+        assert!(f.exists());
     }
 }

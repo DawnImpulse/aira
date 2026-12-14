@@ -1,7 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { api, type ProjectIcon as ProjectIconValue } from "../ipc";
-import { addSpace, basename, isUnder, joinPath, notify, openFile, pickFolder, removeProject, removeSpace, updateProject, updateSpace, useStore } from "../store";
+import { addSpace, basename, isUnder, joinPath, notify, openFile, pickFolder, removeProject, removeSpace, renamePath, updateProject, updateSpace, useStore } from "../store";
 import { isSingleEmoji, PROJECT_COLORS, PROJECT_EMOJIS, PROJECT_ICONS } from "../lib/identity";
 import { AGENTS } from "../lib/agents";
 import { cx, Icon, Modal, ProjectIcon } from "./ui";
@@ -240,24 +240,39 @@ function AgentTracking({ projectId }: { projectId: string }) {
   );
 }
 
-/** Creates an empty file or folder inside `dir` (never overwrites). */
-export function NewPathDialog({ dir, isDir, onClose }: { dir: string; isDir: boolean; onClose: () => void }) {
-  const [name, setName] = useState("");
+/** Creates an empty file or folder inside `dir` (never overwrites), or, with `rename`, renames an existing path. */
+export function NewPathDialog({
+  dir,
+  isDir,
+  rename,
+  onClose,
+}: {
+  dir: string;
+  isDir: boolean;
+  rename?: { root: string; path: string };
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(rename ? basename(rename.path) : "");
   const clean = name.trim();
-  const valid = !!clean && !clean.includes("/") && clean !== "." && clean !== "..";
+  const valid = !!clean && !clean.includes("/") && clean !== "." && clean !== ".." && (!rename || clean !== basename(rename.path));
   const create = async () => {
     if (!valid) return;
-    const path = joinPath(dir, clean);
     try {
-      await api.createPath(path, isDir);
-      onClose();
-      if (!isDir) openFile(path, true);
+      if (rename) {
+        await renamePath(rename.root, rename.path, clean);
+        onClose();
+      } else {
+        const path = joinPath(dir, clean);
+        await api.createPath(path, isDir);
+        onClose();
+        if (!isDir) openFile(path, true);
+      }
     } catch (e) {
       notify(e);
     }
   };
   return (
-    <Modal title={isDir ? "New folder" : "New file"} subtitle={basename(dir)} onClose={onClose} width={420}>
+    <Modal title={rename ? "Rename" : isDir ? "New folder" : "New file"} subtitle={basename(dir)} onClose={onClose} width={420}>
       <form
         className="form"
         onSubmit={(e) => {
@@ -269,7 +284,7 @@ export function NewPathDialog({ dir, isDir, onClose }: { dir: string; isDir: boo
         {clean.includes("/") && <small className="red">Names can't contain "/".</small>}
         <div className="form-actions">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn primary" disabled={!valid}>Create</button>
+          <button type="submit" className="btn primary" disabled={!valid}>{rename ? "Rename" : "Create"}</button>
         </div>
       </form>
     </Modal>

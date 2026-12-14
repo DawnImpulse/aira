@@ -1,0 +1,41 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(.env.local)",
+      "Edit(.env.local)",
+      "Read(Certificates/**)",
+      "Edit(Certificates/**)",
+      "Read(certificates/**)",
+      "Edit(certificates/**)",
+      "Bash(cat .env.local)",
+      "Bash(cat .env.local*)",
+      "Bash(cat ./.env.local)",
+      "Bash(cat ./.env.local*)",
+      "Bash(head .env.local)",
+      "Bash(head .env.local*)",
+      "Bash(head ./.env.local)",
+      "Bash(head ./.env.local*)",
+      "Bash(tail .env.local)",
+      "Bash(tail .env.local*)",
+      "Bash(tail ./.env.local)",
+      "Bash(tail ./.env.local*)",
+      "Bash(less .env.local)",
+      "Bash(less .env.local*)",
+      "Bash(less ./.env.local)",
+      "Bash(less ./.env.local*)",
+      "Bash(cat Certificates/*)",
+      "Bash(cat ./Certificates/*)",
+      "Bash(head Certificates/*)",
+      "Bash(head ./Certificates/*)",
+      "Bash(tail Certificates/*)",
+      "Bash(tail ./Certificates/*)",
+      "Bash(less Certificates/*)",
+      "Bash(less ./Certificates/*)",
+      "Bash(tauri signer generate)",
+      "Bash(tauri signer generate*)",
+      "Bash(bun tauri signer generate)",
+      "Bash(bun tauri signer generate*)",
+      "Bash(*tauri signer generate*)"
+    ]
+  }
+}

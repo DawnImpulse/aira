@@ -162,6 +162,8 @@ export interface FileEntry {
   x: string;
   y: string;
   conflict: boolean;
+  /** A submodule's working tree, not a plain file — row actions that assume a file must hide for it. */
+  sub?: boolean;
 }
 
 export interface GitStatus {
@@ -258,6 +260,8 @@ export const api = {
   readFileBytes: (path: string) => invoke<ArrayBuffer>("read_file_bytes", { path }),
   writeFile: (path: string, content: string) => invoke("write_file", { path, content }),
   createPath: (path: string, dir: boolean) => invoke("create_path", { path, dir }),
+  renamePath: (root: string, path: string, name: string) => invoke<string>("rename_path", { root, path, name }),
+  deletePath: (root: string, path: string) => invoke("delete_path", { root, path }),
   copyText: (text: string) => invoke("copy_text", { text }),
   clipboardPaths: () => invoke<string[]>("clipboard_paths"),
   /** Zero-touch per-launch setup (extra args + env) for an agent's hooks/plugin. */
